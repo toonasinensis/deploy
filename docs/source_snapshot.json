@@ -1,0 +1,7 @@
+{
+  "upstream": "https://www.lejuhub.com/highlydynamic/lejulab_platform.git",
+  "branch": "dev",
+  "commit": "ec3b1d0bcbe56132d5e9805de66c9db7cb2340eb",
+  "includes_uncommitted_stable_sm_changes": true,
+  "model_artifacts": "external bundle, never committed"
+}

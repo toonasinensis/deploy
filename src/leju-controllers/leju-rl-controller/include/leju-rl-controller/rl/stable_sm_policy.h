@@ -24,6 +24,8 @@ class StableSMPolicy {
 
   void load(const std::filesystem::path& bundle);
   void reset(size_t reference_frame = 0);
+  void loadTorqueSpeedCurves(const std::filesystem::path& path);
+  void enableTorqueSpeedCurves(bool enabled);
   const std::vector<float>& step(const Sensor& sensor);
   std::vector<double> target() const;
   std::vector<double> torque(const Sensor& sensor,
@@ -50,6 +52,8 @@ class StableSMPolicy {
   int history_frames_ = 0, frame_width_ = 0, goal_frames_ = 0, goal_stride_ = 0;
   double period_ = 0.0;
   bool history_ready_ = false;
+  bool torque_speed_enabled_ = false;
+  std::vector<std::vector<std::array<double, 2>>> torque_speed_curves_;
 };
 
 }  // namespace leju

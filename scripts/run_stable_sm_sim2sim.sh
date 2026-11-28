@@ -31,4 +31,5 @@ config.write_text(json.dumps(dict(bundle=str(bundle.resolve()), binary=str(binar
                                  initial_pose='supine', mujoco_version='3.16.0'), indent=2) + '\n')
 PY
 echo "Sim2sim only | external StableSM bundle | output: $output"
-exec "$python" -m leju_stable_sm.sim2sim --config "$output/config.json" --output "$output" "$@"
+cd "$output"
+exec "$python" -m leju_stable_sm.sim2sim --config "$output/config.json" --output "$output" --torque-speed-curves "$project/config/stable_sm_torque_speed.json" "$@"

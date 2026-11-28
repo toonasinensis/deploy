@@ -53,9 +53,9 @@ class Joystick:
 
 
 class NativePolicy:
-    def __init__(self, binary, bundle):
+    def __init__(self, binary, bundle, torque_speed_curves=None):
         self.process = subprocess.Popen(
-            [str(binary), str(bundle)], stdin=subprocess.PIPE,
+            [str(binary), str(bundle)] + ([str(torque_speed_curves)] if torque_speed_curves else []), stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, text=True, bufsize=1,
         )
 
@@ -137,7 +137,10 @@ class Simulation:
         self.ghost_model.geom_matid[:] = -1
         self.ghost_model.geom_rgba[:] = [.1, .65, 1., .35]
         self.ghost_data = mj.MjData(self.ghost_model)
-        self.native = NativePolicy(config["binary"], self.bundle)
+        self.native = NativePolicy(config["binary"], self.bundle, config.get("torque_speed_curves"))
+        self.torque_speed_enabled = False
+        if config.get("torque_speed_enabled", False):
+            self.set_torque_speed(True)
         self.reset(config.get("initial_pose", "supine"))
 
     def sensor(self):
@@ -166,6 +169,11 @@ class Simulation:
         self.target = self.home.copy()
         self.mode = "hold"
         self.steps = 0
+
+    def set_torque_speed(self, enabled):
+        self.native.call(op="torque_speed", enabled=bool(enabled))
+        self.torque_speed_enabled = bool(enabled)
+        print(f"Torque-speed curves: {'ON' if enabled else 'OFF'} (leg/arm joint curves; waist/ankles unchanged)", flush=True)
 
     def engage(self):
         self.reset_policy = True
@@ -212,11 +220,16 @@ def main():
     parser.add_argument("--auto-start", action="store_true")
     parser.add_argument("--initial-pose", choices=["supine", "prone", "default"])
     parser.add_argument("--no-curves", action="store_true")
+    parser.add_argument("--torque-speed", choices=["off", "on"], default="off")
+    parser.add_argument("--torque-speed-curves", type=Path)
     parser.add_argument("--no-joystick", action="store_true")
     parser.add_argument("--gui-seconds", type=float, help="Close the GUI after this wall time (UI check).")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     config = json.loads(args.config.read_text())
+    if args.torque_speed_curves:
+        config["torque_speed_curves"] = str(args.torque_speed_curves.resolve())
+    config["torque_speed_enabled"] = args.torque_speed == "on"
     if args.initial_pose:
         config["initial_pose"] = args.initial_pose
     args.output.mkdir(parents=True, exist_ok=True)
@@ -245,7 +258,7 @@ def main():
         if args.auto_start:
             sim.engage()
         print(f"Leju native StableSM | model_{sim.meta['iteration']} | CPU MuJoCo | "
-              "P / LB+X policy, H default PD, T / LB+RB zero torque, R reset, Space pause, G reference", flush=True)
+              "P / LB+X policy, H default PD, T / LB+RB zero torque, R reset, Space pause, G reference, V torque-speed curves", flush=True)
         samples = []
         start = time.monotonic()
         wall_next = start
@@ -269,6 +282,8 @@ def main():
                     sim.reset(config.get("initial_pose", "supine"))
                 elif key == 32:
                     paused = not paused
+                elif key == 86:
+                    sim.set_torque_speed(not sim.torque_speed_enabled)
                 elif key == 71:
                     reference = not reference
                 print(f"mode={sim.mode}, paused={paused}, ref_frame={sim.reference_frame}", flush=True)
@@ -300,7 +315,7 @@ def main():
                 viewer.set_texts((mj.mjtFont.mjFONT_NORMAL, mj.mjtGridPos.mjGRID_TOPLEFT,
                     f"v017S / model_{sim.meta['iteration']} | {sim.mode.upper()}\n"
                     "P / LB+X policy | H default PD | T / LB+RB zero torque\n"
-                    "R reset | Space pause | G reference\n"
+                    f"R reset | Space pause | G reference | V T-N curves: {'ON' if sim.torque_speed_enabled else 'OFF'}\n"
                     f"Tracking: D1S2 / frame {sim.reference_frame} | local pipes / no DDS", ""))
                 viewer.sync()
                 wall_next += sim.period

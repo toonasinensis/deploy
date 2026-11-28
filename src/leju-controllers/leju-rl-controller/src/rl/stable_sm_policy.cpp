@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <regex>
 #include <stdexcept>
 
 #include <nlohmann/json.hpp>
@@ -156,6 +157,38 @@ std::vector<double> StableSMPolicy::target() const {
   return result;
 }
 
+void StableSMPolicy::loadTorqueSpeedCurves(const std::filesystem::path& path) {
+  const auto config = readJson(path);
+  torque_speed_curves_.assign(names_.size(), {});
+  for (const auto& entry : config.at("curves_by_joint_regex").items()) {
+    const auto points = entry.value().get<std::vector<std::array<double, 2>>>();
+    if (points.size() < 2 || points.front()[0] != 0.0) {
+      throw std::runtime_error("StableSM: torque-speed curve must start at zero and have >=2 points");
+    }
+    for (size_t i = 0; i < points.size(); ++i) {
+      if (!std::isfinite(points[i][0]) || !std::isfinite(points[i][1]) ||
+          points[i][0] < 0 || points[i][1] < 0 ||
+          (i && points[i][0] <= points[i-1][0])) {
+        throw std::runtime_error("StableSM: invalid torque-speed points");
+      }
+    }
+    const std::regex pattern(entry.key());
+    for (size_t j = 0; j < names_.size(); ++j) {
+      if (std::regex_match(names_[j], pattern)) {
+        if (!torque_speed_curves_[j].empty()) throw std::runtime_error("StableSM: overlapping torque-speed patterns");
+        torque_speed_curves_[j] = points;
+      }
+    }
+  }
+}
+
+void StableSMPolicy::enableTorqueSpeedCurves(bool enabled) {
+  if (enabled && torque_speed_curves_.size() != names_.size()) {
+    throw std::runtime_error("StableSM: load torque-speed curves before enabling");
+  }
+  torque_speed_enabled_ = enabled;
+}
+
 std::vector<double> StableSMPolicy::torque(const Sensor& sensor,
                                          const std::vector<double>& target) const {
   if (sensor.q.size() != names_.size() || sensor.dq.size() != names_.size() ||
@@ -164,6 +197,23 @@ std::vector<double> StableSMPolicy::torque(const Sensor& sensor,
   for (size_t j = 0; j < names_.size(); ++j) {
     double tau = std::clamp(kp_[j] * (target[j] - sensor.q[j]) - kd_[j] * sensor.dq[j],
                             -effort_[j], effort_[j]);
+    if (torque_speed_enabled_ && !torque_speed_curves_[j].empty()) {
+      const auto& curve = torque_speed_curves_[j];
+      const double velocity = std::abs(sensor.dq[j]);
+      double driving = curve.back()[1];
+      for (size_t i = 1; i < curve.size(); ++i) {
+        if (velocity < curve[i][0]) {
+          const double blend = (velocity - curve[i-1][0]) / (curve[i][0] - curve[i-1][0]);
+          driving = curve[i-1][1] + blend * (curve[i][1] - curve[i-1][1]);
+          break;
+        }
+      }
+      driving = std::min(effort_[j], driving);
+      // Restrict driving torque; preserve the full nominal braking limit.
+      const double lower = sensor.dq[j] <= 0 ? -driving : -effort_[j];
+      const double upper = sensor.dq[j] >= 0 ? driving : effort_[j];
+      tau = std::clamp(tau, lower, upper);
+    }
     if ((sensor.dq[j] > speed_[j] && tau > 0) ||
         (sensor.dq[j] < -speed_[j] && tau < 0)) tau = 0;
     if (!std::isfinite(tau)) throw std::runtime_error("StableSM: non-finite torque");

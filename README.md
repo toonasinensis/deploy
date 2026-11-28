@@ -40,7 +40,7 @@ export LEJU_STABLE_SM_PYTHON="$PWD/.venv/bin/python"
 bash scripts/run_stable_sm_sim2sim.sh --auto-start
 ```
 
-The script builds the native policy binary and opens one CPU MuJoCo robot, the reference ghost, and joint position/velocity/torque curves. Camera interaction is free. Controls: `R` reset, Space pause, `G` reference, `P` policy, `H` default-pose PD, `T` zero torque. Gamepad policy trigger is LB+X; LB+RB requests zero torque.
+The script builds the native policy binary and opens one CPU MuJoCo robot, the reference ghost, and joint position/velocity/torque curves. Camera interaction is free. Controls: `R` reset, Space pause, `G` reference, `P` policy, `H` default-pose PD, `T` zero torque, `V` toggle the Box-v15 joint torque-speed curves. The default is OFF; start with `--torque-speed on` to enable. Only the supplied leg/arm joint curves are applied; waist/ankle limits and parallel transmission are unchanged. Gamepad policy trigger is LB+X; LB+RB requests zero torque.
 
 ## Full platform compilation
 
